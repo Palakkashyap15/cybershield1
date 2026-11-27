@@ -1,0 +1,2 @@
+firewall=on
+auto_update=on

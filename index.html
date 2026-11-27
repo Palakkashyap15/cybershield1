@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CyberShield</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #eef2f7; color: #17202e; }
+  header { background: #10243e; color: #fff; padding: 20px; text-align: center; }
+  header h1 { margin: 0 0 4px; }
+  header p { margin: 0; opacity: .8; }
+  main { max-width: 760px; margin: 20px auto; padding: 0 16px; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  button { background: #1665d8; color: #fff; border: 0; border-radius: 6px; padding: 10px 14px; cursor: pointer; font-size: 14px; }
+  nav button { background: #fff; color: #17202e; }
+  nav button.active { background: #1665d8; color: #fff; }
+  section { display: none; background: #fff; border-radius: 10px; padding: 20px; }
+  section.active { display: block; }
+  input, textarea { width: 100%; box-sizing: border-box; padding: 10px; margin: 6px 0 12px; border: 1px solid #b8c2d1; border-radius: 6px; font-size: 14px; }
+  textarea { height: 160px; font-family: monospace; font-size: 12px; }
+  .row { display: flex; gap: 12px; } .row label { flex: 1; }
+  .result { margin-top: 16px; padding: 14px; border-radius: 8px; background: #f3f6fa; border-left: 6px solid #8a97a8; overflow-wrap: anywhere; }
+  .result:empty { display: none; }
+  .good { border-color: #178a46; background: #eaf7ef; }
+  .warn { border-color: #c98200; background: #fdf5e4; }
+  .bad  { border-color: #c62828; background: #fdecec; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CyberShield</h1>
+  <p>A beginner's cybersecurity toolkit that runs on your own computer</p>
+</header>
+<main>
+  <nav>
+    <button class="active" data-tab="password">Password</button>
+    <button data-tab="url">Phishing URL</button>
+    <button data-tab="files">File Integrity</button>
+    <button data-tab="logs">Log Analyzer</button>
+    <button data-tab="ports">Port Scanner</button>
+  </nav>
+
+  <section id="password" class="active">
+    <h2>Password Strength Checker</h2>
+    <label>Password <input id="pw" type="password" autocomplete="off"></label>
+    <button id="pwCheck">Check strength</button>
+    <button id="pwMake">Generate strong password</button>
+    <div class="result" id="pwOut"></div>
+  </section>
+
+  <section id="url">
+    <h2>Phishing URL Checker</h2>
+    <label>Web address <input id="link" placeholder="http://secure-login-verify.example.xyz/account"></label>
+    <button id="urlCheck">Check URL</button>
+    <div class="result" id="urlOut"></div>
+  </section>
+
+  <section id="files">
+    <h2>File Integrity Monitor</h2>
+    <p>1. Create a baseline. 2. Change a file. 3. Check for changes.</p>
+    <label>Folder path <input id="folder"></label>
+    <button id="useSample">Use sample folder</button>
+    <button id="makeBase">Create baseline</button>
+    <button id="checkFiles">Check for changes</button>
+    <div class="result" id="fileOut"></div>
+  </section>
+
+  <section id="logs">
+    <h2>Login Log Analyzer</h2>
+    <label>Paste SSH login log lines <textarea id="log"></textarea></label>
+    <label>Alert after this many failed logins <input id="limit" type="number" value="5" min="1"></label>
+    <button id="loadLog">Load sample log</button>
+    <button id="analyze">Analyze</button>
+    <div class="result" id="logOut"></div>
+  </section>
+
+  <section id="ports">
+    <h2>Port Scanner (this computer only)</h2>
+    <div class="row">
+      <label>Start port <input id="start" type="number" value="1"></label>
+      <label>End port <input id="end" type="number" value="1024"></label>
+    </div>
+    <button id="scan">Scan</button>
+    <div class="result" id="portOut"></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// Send data to Python and get the answer back.
+async function api(path, data = {}) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data)
+  });
+  const answer = await response.json();
+  if (!response.ok) throw new Error(answer.error);
+  return answer;
+}
+
+// Show lines of text. textContent is used so input is never run as HTML (stops XSS).
+function show(id, level, lines) {
+  const box = $(id);
+  box.className = "result " + level;
+  box.replaceChildren(...lines.map((text, i) => {
+    const line = document.createElement(i === 0 ? "strong" : "div");
+    line.textContent = text;
+    return line;
+  }));
+}
+
+function onClick(button, output, action) {
+  $(button).addEventListener("click", async () => {
+    try { await action(); }
+    catch (error) { show(output, "bad", ["Error", error.message]); }
+  });
+}
+
+document.querySelectorAll("nav button").forEach(button => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll("nav button, section").forEach(e => e.classList.remove("active"));
+    button.classList.add("active");
+    $(button.dataset.tab).classList.add("active");
+  });
+});
+
+onClick("pwCheck", "pwOut", async () => {
+  const r = await api("/api/password", { password: $("pw").value });
+  const level = r.label === "Strong" ? "good" : r.label === "Medium" ? "warn" : "bad";
+  show("pwOut", level, [`${r.label}: ${r.score}/100`, `Estimated entropy: ${r.entropy_bits} bits`, ...r.tips]);
+});
+
+onClick("pwMake", "pwOut", async () => {
+  const r = await api("/api/generate", { length: 16 });
+  $("pw").value = r.password;
+  show("pwOut", "good", ["New password", r.password]);
+});
+
+onClick("urlCheck", "urlOut", async () => {
+  const r = await api("/api/url", { url: $("link").value });
+  const level = r.verdict === "Low risk" ? "good" : r.verdict === "High risk" ? "bad" : "warn";
+  show("urlOut", level, [`${r.verdict}: ${r.score}/100`, ...r.reasons]);
+});
+
+onClick("useSample", "fileOut", async () => {
+  $("folder").value = (await api("/api/sample")).folder;
+});
+
+onClick("makeBase", "fileOut", async () => {
+  const r = await api("/api/baseline", { folder: $("folder").value });
+  show("fileOut", "good", ["Baseline saved", `${r.files} files recorded in ${r.folder}`]);
+});
+
+onClick("checkFiles", "fileOut", async () => {
+  const r = await api("/api/integrity", { folder: $("folder").value });
+  const lines = [
+    ...r.modified.map(f => "Modified: " + f),
+    ...r.added.map(f => "Added: " + f),
+    ...r.deleted.map(f => "Deleted: " + f)
+  ];
+  if (lines.length) show("fileOut", "bad", ["Changes detected", ...lines]);
+  else show("fileOut", "good", ["No changes", "All files match the baseline."]);
+});
+
+onClick("loadLog", "logOut", async () => {
+  $("log").value = (await api("/api/sample")).log;
+});
+
+onClick("analyze", "logOut", async () => {
+  const r = await api("/api/logs", { log: $("log").value, threshold: $("limit").value });
+  const level = r.alerts.some(a => a.severity === "CRITICAL") ? "bad" : r.alerts.length ? "warn" : "good";
+  show("logOut", level, [
+    `${r.alerts.length} suspicious IP address(es)`,
+    `Failed logins: ${r.total_failed}, successful logins: ${r.total_successful}`,
+    ...r.alerts.map(a => `${a.severity}: ${a.ip} had ${a.failed_attempts} failures (users: ${a.users_tried.join(", ")})`)
+  ]);
+});
+
+onClick("scan", "portOut", async () => {
+  show("portOut", "", ["Scanning..."]);
+  const r = await api("/api/ports", { start: $("start").value, end: $("end").value });
+  show("portOut", r.open_ports.length ? "warn" : "good", [
+    `${r.open_ports.length} open port(s) out of ${r.scanned} scanned`,
+    ...r.open_ports.map(p => `Port ${p.port}: ${p.service}`)
+  ]);
+});
+</script>
+</body>
+</html>
